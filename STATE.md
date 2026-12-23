@@ -24,3 +24,5 @@
 
 - Legacy remote demo files removed (commit 5877469); they remain in git history (no force-push).
 - Repo scan: 0 findings, exit 0.
+
+- Real-world FP tuning: CG-SEC-003 requires SQL structure; CG-SEC-007 ignores usedforsecurity=False.
