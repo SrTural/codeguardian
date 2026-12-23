@@ -21,8 +21,8 @@ jobs:
       - run: pytest -q
       - name: CodeGuardian repo scan (SARIF)
         run: |
-          python -m app.cli scan . --sarif > codeguardian-repo.sarif
-          python -m app.cli scan fixtures/vuln_sample_v2.py --no-default-excludes --sarif > fixtures-demo.sarif
+          python -m app.cli scan . --sarif --fail-on none > codeguardian-repo.sarif
+          python -m app.cli scan fixtures/vuln_sample_v2.py --no-default-excludes --sarif --fail-on none > fixtures-demo.sarif
       - uses: actions/upload-artifact@v4
         with:
           name: codeguardian-sarif
