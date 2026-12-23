@@ -36,4 +36,4 @@
 - SARIF: tool.driver.rules catalog, partialFingerprints.codeguardian/v1, suppressions for waived.
 - benchmark: python -m app.benchmark (recorded pre-tuning in benchmarks/baseline_v0.1.0.json).
 - Open: --diff-base CLI needs git repo; Docker/Ollama real runs still pending; Qdrant deferred to v0.2.
-
+- v0.1.1: PR baseline diff, waiver reporting, SARIF rules catalog, benchmark (88 tests, ruff clean).

@@ -1,6 +1,6 @@
 # CodeGuardian v0.1.x: PR guard, waivers, and FP-tuning benchmark (factual note)
 
-Baseline: v0.1.0 tag 40c9474, 48 tests passing, ruff clean. Deterministic engine only
+Baseline: v0.1.0 tag 40c9474 (48 tests); current v0.1.1 main: 88 tests passing, ruff clean. Deterministic engine only
 (9 rules CG-SEC-001..009); no LLM in the scan path.
 
 What changed in v0.1.x:
