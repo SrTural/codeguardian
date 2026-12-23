@@ -30,8 +30,12 @@ SECRET_VALUE_MIN_LEN = 8
 # CG-SEC-002: dynamic code execution
 EVAL_NAMES = frozenset({"eval", "exec"})
 
-# CG-SEC-003: SQL keyword presence in interpolated string
-SQL_KEYWORDS_RE = re.compile(r"(?i)\b(select|insert|update|delete|drop|alter)\b")
+# CG-SEC-003: SQL query pattern in interpolated string.
+# Require SQL structure to avoid false positives on messages containing words like "delete".
+SQL_QUERY_RE = re.compile(
+    r"(?is)\b(?:select\b.*\bfrom\b|insert\s+into\b|update\b.*\bset\b|"
+    r"delete\s+from\b|drop\s+(?:table|database|schema|index)\b|alter\s+table\b)"
+)
 
 # CG-SEC-004: XSS sinks
 XSS_FUNCS = frozenset({"Markup", "mark_safe", "render_template_string", "MarkupSafe"})

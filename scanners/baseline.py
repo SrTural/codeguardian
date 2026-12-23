@@ -19,7 +19,7 @@ from rules.default_rules import (
     SAFE_LOADERS,
     SECRET_NAME_RE,
     SECRET_VALUE_MIN_LEN,
-    SQL_KEYWORDS_RE,
+    SQL_QUERY_RE,
     SUBPROCESS_FUNCS,
     WEAK_HASH_FUNCS,
     XSS_FUNCS,
@@ -210,7 +210,18 @@ class BaselineScanner(BaseScanner):
             if node.func.attr not in WEAK_HASH_FUNCS:
                 continue
             owner = node.func.value
-            if isinstance(owner, ast.Name) and owner.id == "hashlib":
+            if not (isinstance(owner, ast.Name) and owner.id == "hashlib"):
+                continue
+            safe = False
+            for kw in node.keywords:
+                if (
+                    kw.arg == "usedforsecurity"
+                    and isinstance(kw.value, ast.Constant)
+                    and kw.value.value is False
+                ):
+                    safe = True
+                    break
+            if not safe:
                 out.append(self._make("CG-SEC-007", node.lineno, node.col_offset + 1, code))
         return out
 
@@ -340,4 +351,4 @@ def _joined_parts(node: ast.JoinedStr) -> list[str]:
 
 
 def _is_sql_text(text: str) -> bool:
-    return bool(SQL_KEYWORDS_RE.search(text))
+    return bool(SQL_QUERY_RE.search(text))

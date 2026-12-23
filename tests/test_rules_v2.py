@@ -64,3 +64,18 @@ def test_cg_ignore_suppresses_rule() -> None:
     code = 'import requests\nrequests.get(user_url)  # cg-ignore: CG-SEC-005\n'
     findings = BaselineScanner().scan(code)
     assert not any(f.rule_id == "CG-SEC-005" for f in findings)
+
+
+def test_sql_rule_ignores_non_sql_delete_message() -> None:
+    code = "raise ValueError(f\"Attempting to delete environ['{key}']\")\n"
+    findings = BaselineScanner().scan(code)
+    assert not any(f.rule_id == "CG-SEC-003" for f in findings)
+
+
+def test_weak_hash_with_usedforsecurity_false_is_ignored() -> None:
+    code = (
+        "import hashlib\n"
+        "hashlib.md5(b'x', usedforsecurity=False).hexdigest()\n"
+    )
+    findings = BaselineScanner().scan(code)
+    assert not any(f.rule_id == "CG-SEC-007" for f in findings)
