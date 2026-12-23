@@ -6,4 +6,5 @@ __pycache__/
 .mypy_cache/
 .vscode/
 .env
-*.egg-info/
+*.egg-info//codeguardian-repo.sarif
+/fixtures-demo.sarif
