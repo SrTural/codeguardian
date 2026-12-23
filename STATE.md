@@ -12,7 +12,7 @@
 
 ## Verification
 - ruff check . -> All checks passed
-- pytest -q -> 46 passed (after test_api.py deterministic tests added)
+- pytest -q -> 48 passed
 - scripts/verify.ps1 -> 4/4 steps OK
 - deterministic scan_id: repo 16300fbc1d8ddd1b2513592b70645117, fixture 275462b92b66e44feb9365714f87a581
 
@@ -26,3 +26,4 @@
 - Repo scan: 0 findings, exit 0.
 
 - Real-world FP tuning: CG-SEC-003 requires SQL structure; CG-SEC-007 ignores usedforsecurity=False.
+- Accepted tradeoff: CG-SEC-003 SQL pattern may FP on text containing 'select ... from' (multiline DOTALL).
