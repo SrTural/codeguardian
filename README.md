@@ -94,3 +94,39 @@ Qdrant is not integrated in v0.1.
 ## License
 
 MIT. See LICENSE.
+
+## PR guard and baseline diff (v0.1.x)
+
+    python -m app.cli scan . > baseline.json
+    python -m app.cli scan . --baseline baseline.json --text
+
+- Findings carry deterministic fingerprints (rule_id + normalized snippet + occurrence index)
+  that survive line shifts and file renames. Matching uses a multiset of fingerprints.
+- Exit codes with --baseline: 0 = no new findings at/above --fail-on (default high),
+  1 = new findings at/above threshold, 2 = path or baseline error.
+- Waived suppressions (# cg-ignore / # noqa: CG-SEC-XXX) are reported explicitly in JSON
+  (waived[]), --text, and SARIF (results with suppressions, kind=inSource).
+- --diff-base REF (git) treats findings on changed lines as new; requires git and a
+  repo-root scan path. --baseline and --diff-base are mutually exclusive.
+- --rename OLD=NEW maps baseline file paths for fallback entries without fingerprints.
+- --fail-on SEVERITY applies to new findings with --baseline, or to all findings without it
+  (legacy default without --fail-on stays: exit 1 on any finding).
+
+## Benchmark (reproducible FP-tuning check)
+
+    python -m app.benchmark
+    python -m app.benchmark --json
+
+Recorded pre-tuning totals live in benchmarks/baseline_v0.1.0.json (commit 2623df1, before
+FP tuning commit 4db1145). Current totals are recomputed on each run. Verified at v0.1.0:
+starlette 2 -> 0, httpx 1 -> 1 (CG-SEC-007 sha1 without usedforsecurity=False), fixtures
+3 and 9 unchanged, waived fixture 0 findings + 3 waivers.
+
+## Known limitations (v0.1.x)
+
+- Fingerprints are path-independent; identical snippets in different files share a
+  fingerprint and are matched by multiset counts in deterministic file order.
+- git diff mode ignores untracked files and assumes the scan root is the git repo root.
+- Baseline matching for entries without fingerprints falls back to exact rule/file/line.
+- Deterministic rules can produce false positives/negatives; this is not a guarantee.
+

@@ -6,6 +6,7 @@ Never imports or executes the scanned code. Never opens filesystem paths.
 from __future__ import annotations
 
 import ast
+import hashlib
 import re
 
 from rules.default_rules import (
@@ -25,11 +26,12 @@ from rules.default_rules import (
     XSS_FUNCS,
 )
 from scanners.base import BaseScanner
-from schemas.finding import Finding
+from schemas.finding import Finding, WaivedFinding
 
 _SNIPPET_MAX = 500
 _FALLBACK_LINE_MAX = 10_000
 MAX_SCAN_CHARS = 1_000_000
+FINGERPRINT_HEX_LEN = 24
 
 _FALLBACK_SECRET_RE = re.compile(
     r"(?m)^(?P<indent>\s*)(?P<name>[A-Za-z_][A-Za-z0-9_]*)"
@@ -37,36 +39,54 @@ _FALLBACK_SECRET_RE = re.compile(
 )
 _FALLBACK_EVAL_RE = re.compile(r"(?m)\b(?P<fn>eval|exec)\s*\(")
 _NOQA_RE = re.compile(
-    r"#\s*(?:noqa|cg-ignore)\s*:\s*([A-Za-z0-9_,\s-]+)",
+    r"#\s*(?P<directive>noqa|cg-ignore)\s*:\s*(?P<tokens>[A-Za-z0-9_,\s-]+)",
     re.IGNORECASE,
 )
+_SUPPRESS_TAIL_RE = re.compile(r"\s*#\s*(?:noqa|cg-ignore)\s*:.*$", re.IGNORECASE)
+
+
+def _normalize_snippet(line: str) -> str:
+    cleaned = _SUPPRESS_TAIL_RE.sub("", line)
+    return re.sub(r"\s+", " ", cleaned.strip())
+
+
+def _fingerprint_for(rule_id: str, snippet_norm: str, occurrence: int) -> str:
+    payload = f"{rule_id}|{snippet_norm}|{occurrence}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:FINGERPRINT_HEX_LEN]
 
 
 class BaselineScanner(BaseScanner):
     """Scans a Python source string for the CG-SEC-001..009 rules."""
 
     def scan(self, code: str) -> list[Finding]:
+        findings, _ = self.scan_with_suppressed(code)
+        return findings
+
+    def scan_with_suppressed(self, code: str) -> tuple[list[Finding], list[WaivedFinding]]:
         if len(code) > MAX_SCAN_CHARS:
             raise ValueError(f"code exceeds {MAX_SCAN_CHARS} characters")
         try:
             tree = ast.parse(code)
         except (SyntaxError, RecursionError, MemoryError, ValueError):
-            return self._dedup(self._filter_suppressed(self._scan_regex_fallback(code), code))
-
-        findings: list[Finding] = []
-        findings.extend(self._scan_secrets(tree, code))
-        findings.extend(self._scan_eval(tree, code))
-        findings.extend(self._scan_sql(tree, code))
-        findings.extend(self._scan_xss(tree, code))
-        findings.extend(self._scan_ssrf(tree, code))
-        findings.extend(self._scan_cmd_injection(tree, code))
-        findings.extend(self._scan_weak_hash(tree, code))
-        findings.extend(self._scan_deserialization(tree, code))
-        findings.extend(self._scan_tls_disabled(tree, code))
-        findings = self._filter_suppressed(findings, code)
-        findings = self._dedup(findings)
-        findings.sort(key=lambda f: (f.line, f.column, f.rule_id))
-        return findings
+            raw = self._scan_regex_fallback(code)
+        else:
+            raw = []
+            raw.extend(self._scan_secrets(tree, code))
+            raw.extend(self._scan_eval(tree, code))
+            raw.extend(self._scan_sql(tree, code))
+            raw.extend(self._scan_xss(tree, code))
+            raw.extend(self._scan_ssrf(tree, code))
+            raw.extend(self._scan_cmd_injection(tree, code))
+            raw.extend(self._scan_weak_hash(tree, code))
+            raw.extend(self._scan_deserialization(tree, code))
+            raw.extend(self._scan_tls_disabled(tree, code))
+        raw = self._dedup(raw)
+        raw.sort(key=lambda f: (f.line, f.column, f.rule_id))
+        raw = self._assign_fingerprints(raw, code)
+        kept, waived = self._split_suppressed(raw, code)
+        kept.sort(key=lambda f: (f.line, f.column, f.rule_id))
+        waived.sort(key=lambda w: (w.line, w.column, w.rule_id))
+        return kept, waived
 
     # -- CG-SEC-001: hardcoded secret literal -------------------------------
     def _scan_secrets(self, tree: ast.AST, code: str) -> list[Finding]:
@@ -311,21 +331,54 @@ class BaselineScanner(BaseScanner):
             fix_hint=rule.fix_hint,
         )
 
-    def _filter_suppressed(self, findings: list[Finding], code: str) -> list[Finding]:
+    def _assign_fingerprints(self, findings: list[Finding], code: str) -> list[Finding]:
+        # Occurrence index is assigned before suppression filtering so that
+        # adding/removing an inline suppression does not shift other fingerprints.
         lines = code.splitlines()
+        counters: dict[tuple[str, str], int] = {}
         out: list[Finding] = []
         for f in findings:
-            if f.line < 1 or f.line > len(lines):
-                out.append(f)
-                continue
-            text = lines[f.line - 1]
-            m = _NOQA_RE.search(text)
-            if m:
-                tokens = {t.strip().upper() for t in re.split(r"[,\s]+", m.group(1)) if t.strip()}
-                if "ALL" in tokens or f.rule_id.upper() in tokens:
-                    continue
-            out.append(f)
+            raw = lines[f.line - 1] if 0 < f.line <= len(lines) else f.snippet
+            norm = _normalize_snippet(raw)
+            key = (f.rule_id, norm)
+            occ = counters.get(key, 0)
+            counters[key] = occ + 1
+            fp = _fingerprint_for(f.rule_id, norm, occ)
+            out.append(f.model_copy(update={"fingerprint": fp}))
         return out
+
+    def _split_suppressed(
+        self, findings: list[Finding], code: str
+    ) -> tuple[list[Finding], list[WaivedFinding]]:
+        lines = code.splitlines()
+        kept: list[Finding] = []
+        waived: list[WaivedFinding] = []
+        for f in findings:
+            line_text = lines[f.line - 1] if 0 < f.line <= len(lines) else ""
+            match = _NOQA_RE.search(line_text)
+            if match:
+                directive = match.group("directive").lower()
+                tokens_raw = match.group("tokens").strip()
+                tokens = {
+                    t.strip().upper()
+                    for t in re.split(r"[,\s]+", tokens_raw)
+                    if t.strip()
+                }
+                if "ALL" in tokens or f.rule_id.upper() in tokens:
+                    waived.append(
+                        WaivedFinding(
+                            rule_id=f.rule_id,
+                            file=f.file,
+                            line=f.line,
+                            column=f.column,
+                            directive=directive,
+                            tokens=tokens_raw,
+                            fingerprint=f.fingerprint,
+                        )
+                    )
+                    continue
+            kept.append(f)
+        return kept, waived
 
     @staticmethod
     def _dedup(findings: list[Finding]) -> list[Finding]:

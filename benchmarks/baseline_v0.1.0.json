@@ -1,0 +1,11 @@
+{
+  "recorded_from_commits": {"pre_tuning": "2623df1", "tuned": "4db1145", "tag": "v0.1.0 at 40c9474"},
+  "method": "python -m app.cli scan <path> --text (deterministic rules only)",
+  "targets": {
+    "starlette": {"pre_tuning": {"total": 2, "rules": {"CG-SEC-003": 1, "CG-SEC-007": 1}}},
+    "httpx": {"pre_tuning": {"total": 1, "rules": {"CG-SEC-007": 1}}},
+    "fixtures/vuln_sample.py": {"pre_tuning": {"total": 3}},
+    "fixtures/vuln_sample_v2.py": {"pre_tuning": {"total": 9}}
+  },
+  "notes": "pre_tuning values were observed on commit 2623df1 before FP tuning (4db1145); current values are recomputed by app.benchmark"
+}

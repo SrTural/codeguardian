@@ -31,3 +31,9 @@
 - Real-world scan: starlette 0 findings (exit 0); httpx 1 finding (CG-SEC-007 sha1, no usedforsecurity marker, exit 1).
 
 - Real-world scan: starlette 0 findings (exit 0); httpx 1 finding (CG-SEC-007 sha1, no usedforsecurity marker, exit 1).
+- v0.1.x PR guard: baseline diff (fingerprints, waived), policy gate, --diff-base, benchmark.
+- Fingerprint = sha256(rule_id|normalized_snippet|occurrence_in_file)[:24]; path-independent; multiset matching.
+- SARIF: tool.driver.rules catalog, partialFingerprints.codeguardian/v1, suppressions for waived.
+- benchmark: python -m app.benchmark (recorded pre-tuning in benchmarks/baseline_v0.1.0.json).
+- Open: --diff-base CLI needs git repo; Docker/Ollama real runs still pending; Qdrant deferred to v0.2.
+

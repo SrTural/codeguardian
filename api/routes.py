@@ -37,11 +37,12 @@ def health() -> dict[str, str]:
 @router.post("/scan", response_model=ScanResponse)
 def scan(request: ScanRequest) -> ScanResponse:
     scanner = BaselineScanner(filename=request.filename)
-    findings = scanner.scan(request.code)
+    findings, waived = scanner.scan_with_suppressed(request.code)
     return ScanResponse(
         scan_id=_scan_id_for(request),
         file=request.filename,
         findings=findings,
+        waived=waived,
         summary=ScanSummary.from_findings(findings),
     )
 
@@ -49,11 +50,12 @@ def scan(request: ScanRequest) -> ScanResponse:
 @router.post("/scan/sarif")
 def scan_sarif(request: ScanRequest) -> dict[str, Any]:
     scanner = BaselineScanner(filename=request.filename)
-    findings = scanner.scan(request.code)
+    findings, waived = scanner.scan_with_suppressed(request.code)
     response = ScanResponse(
         scan_id=_scan_id_for(request),
         file=request.filename,
         findings=findings,
+        waived=waived,
         summary=ScanSummary.from_findings(findings),
     )
     return to_sarif(response)

@@ -19,9 +19,10 @@ class Rule:
     message: str
     cwe: str | None
     fix_hint: str | None
+    fp_note: str | None = None
 
 
-# CG-SEC-001: sensitive variable name + string literal value
+# CG-SEC-001: sensitive-looking variable name + string literal value
 SECRET_NAME_RE = re.compile(
     r"(?i)^(.*_)?(api[_-]?key|secret|token|password|passwd|private[_-]?key|access[_-]?key)(_.*)?$"
 )
@@ -31,7 +32,6 @@ SECRET_VALUE_MIN_LEN = 8
 EVAL_NAMES = frozenset({"eval", "exec"})
 
 # CG-SEC-003: SQL query pattern in interpolated string.
-# Require SQL structure to avoid false positives on messages containing words like "delete".
 SQL_QUERY_RE = re.compile(
     r"(?is)\b(?:select\b.*\bfrom\b|insert\s+into\b|update\b.*\bset\b|"
     r"delete\s+from\b|drop\s+(?:table|database|schema|index)\b|alter\s+table\b)"
@@ -58,6 +58,15 @@ DESER_MODULES = frozenset({"pickle", "marshal", "dill", "cloudpickle", "yaml"})
 DESER_FUNCS = frozenset({"loads", "load", "unsafe_load", "unsafe_load_all"})
 SAFE_LOADERS = frozenset({"SafeLoader", "CSafeLoader", "BaseLoader", "CBaseLoader"})
 
+# Deterministic mapping for SARIF properties.security-severity (not a CVSS computation).
+SECURITY_SEVERITY_SCORE: dict[Severity, str] = {
+    Severity.CRITICAL: "9.5",
+    Severity.HIGH: "8.0",
+    Severity.MEDIUM: "5.5",
+    Severity.LOW: "3.0",
+    Severity.INFO: "0.0",
+}
+
 
 RULES: dict[str, Rule] = {
     "CG-SEC-001": Rule(
@@ -70,6 +79,7 @@ RULES: dict[str, Rule] = {
             "Load the secret from an environment variable or a secret manager; "
             "rotate the leaked value."
         ),
+        fp_note="short literals (<8 chars) are ignored; exclude fixtures from repo scans",
     ),
     "CG-SEC-002": Rule(
         rule_id="CG-SEC-002",
@@ -81,6 +91,7 @@ RULES: dict[str, Rule] = {
             "Replace eval/exec with explicit parsing (ast.literal_eval, json.loads) "
             "or a strict allow-list."
         ),
+        fp_note="only direct eval/exec Name calls; attribute forms are not flagged",
     ),
     "CG-SEC-003": Rule(
         rule_id="CG-SEC-003",
@@ -89,6 +100,7 @@ RULES: dict[str, Rule] = {
         message="SQL query built by string interpolation (possible SQL injection)",
         cwe="CWE-89",
         fix_hint="Use parameterized queries; never interpolate user input into SQL strings.",
+        fp_note="requires SQL structure such as SELECT ... FROM; plain messages are not flagged",
     ),
     "CG-SEC-004": Rule(
         rule_id="CG-SEC-004",
@@ -97,6 +109,7 @@ RULES: dict[str, Rule] = {
         message="Possible XSS: unescaped HTML built from dynamic input",
         cwe="CWE-79",
         fix_hint="Escape untrusted input before rendering (Markup only on trusted content).",
+        fp_note="constant string arguments are not flagged",
     ),
     "CG-SEC-005": Rule(
         rule_id="CG-SEC-005",
@@ -105,6 +118,7 @@ RULES: dict[str, Rule] = {
         message="Possible SSRF: outbound HTTP call with a non-constant URL",
         cwe="CWE-918",
         fix_hint="Validate and allow-list outbound hosts; do not pass user input directly as URL.",
+        fp_note="constant URLs are ignored; dynamic URLs are medium confidence",
     ),
     "CG-SEC-006": Rule(
         rule_id="CG-SEC-006",
@@ -116,6 +130,7 @@ RULES: dict[str, Rule] = {
             "Use subprocess with a list of args and shell=False; avoid os.system; "
             "never interpolate user input into shell commands."
         ),
+        fp_note="flags os.system/os.popen and subprocess with shell=True only",
     ),
     "CG-SEC-007": Rule(
         rule_id="CG-SEC-007",
@@ -124,6 +139,7 @@ RULES: dict[str, Rule] = {
         message="Weak hash algorithm (md5/sha1) used",
         cwe="CWE-327",
         fix_hint="Use sha256 or stronger (hashlib.sha256 / blake2b) for security-relevant hashing.",
+        fp_note="ignored when usedforsecurity=False is passed",
     ),
     "CG-SEC-008": Rule(
         rule_id="CG-SEC-008",
@@ -132,6 +148,7 @@ RULES: dict[str, Rule] = {
         message="Insecure deserialization (pickle/yaml.load without SafeLoader)",
         cwe="CWE-502",
         fix_hint="Use json for untrusted data; for YAML use yaml.safe_load / SafeLoader.",
+        fp_note="yaml.load with SafeLoader is ignored",
     ),
     "CG-SEC-009": Rule(
         rule_id="CG-SEC-009",
@@ -140,6 +157,7 @@ RULES: dict[str, Rule] = {
         message="TLS certificate verification disabled",
         cwe="CWE-295",
         fix_hint="Remove verify=False; use a proper CA bundle instead of disabling verification.",
+        fp_note="flags verify=False and _create_unverified_context",
     ),
 }
 

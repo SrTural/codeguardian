@@ -14,6 +14,7 @@ TOOL_NAME = "CodeGuardian"
 TOOL_VERSION = "0.1.0"
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 SARIF_VERSION = "2.1.0"
+SARIF_FINGERPRINT_KEY = "codeguardian/v1"
 
 MAX_CODE_BYTES = 1_000_000  # 1 MB hard cap (DoS guard)
 
@@ -47,6 +48,25 @@ class Finding(BaseModel):
     snippet: str = Field(default="", max_length=500)
     cwe: str | None = Field(default=None, description="Only set when justified, e.g. CWE-798")
     fix_hint: str | None = Field(default=None, max_length=500)
+    fingerprint: str = Field(
+        default="",
+        max_length=64,
+        description="Deterministic fingerprint (path-independent); survives line shifts and renames",
+    )
+
+
+class WaivedFinding(BaseModel):
+    """Finding suppressed inline via # cg-ignore or # noqa: CG-SEC-XXX."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rule_id: str = Field(..., min_length=1, max_length=64)
+    file: str = Field(..., min_length=1, max_length=255)
+    line: int = Field(..., ge=1)
+    column: int = Field(..., ge=1)
+    directive: Literal["noqa", "cg-ignore"]
+    tokens: str = Field(..., min_length=1, max_length=200)
+    fingerprint: str = Field(default="", max_length=64)
 
 
 class ScanRequest(BaseModel):
@@ -102,6 +122,7 @@ class ScanResponse(BaseModel):
     scan_id: str
     file: str
     findings: list[Finding] = Field(default_factory=list)
+    waived: list[WaivedFinding] = Field(default_factory=list)
     summary: ScanSummary
 
 
@@ -110,6 +131,14 @@ def compute_scan_id(code: str, ruleset: str = "default") -> str:
     normalized = code.replace("\r\n", "\n").replace("\r", "\n")
     payload = f"{TOOL_VERSION}|{ruleset}|{normalized}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+def finding_key(
+    rule_id: str, file: str, line: int, column: int, fingerprint: str = ""
+) -> str:
+    if fingerprint:
+        return fingerprint
+    return f"{rule_id}|{file}|{line}|{column}"
 
 
 def _sarif_level(sev: Severity) -> str:
@@ -123,12 +152,97 @@ def _sarif_level(sev: Severity) -> str:
     }[sev]
 
 
-def to_sarif(response: ScanResponse) -> dict[str, Any]:
-    """Minimal SARIF 2.1.0 export.
+def _sarif_location(file: str, line: int, column: int) -> dict[str, Any]:
+    return {
+        "physicalLocation": {
+            "artifactLocation": {"uri": file},
+            "region": {"startLine": line, "startColumn": column},
+        }
+    }
 
-    Note: `tool.driver.rules` catalog is intentionally omitted in v0.1;
-    rules are referenced by `ruleId` only.
+
+def to_sarif(
+    response: ScanResponse, baseline_status: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """SARIF 2.1.0 export with rule catalog, fingerprints, and suppression results.
+
+    security-severity values are a deterministic severity mapping, not a CVSS score.
     """
+    from rules.default_rules import RULES, SECURITY_SEVERITY_SCORE
+
+    catalog: list[dict[str, Any]] = []
+    rule_index: dict[str, int] = {}
+    rule_level: dict[str, str] = {}
+    for idx, rule_id in enumerate(sorted(RULES)):
+        rule = RULES[rule_id]
+        level = _sarif_level(rule.severity)
+        tags = ["security", rule.cwe] if rule.cwe else ["security"]
+        props: dict[str, Any] = {
+            "tags": tags,
+            "security-severity": SECURITY_SEVERITY_SCORE[rule.severity],
+        }
+        if rule.fp_note:
+            props["fpNote"] = rule.fp_note
+        entry: dict[str, Any] = {
+            "id": rule.rule_id,
+            "name": rule.rule_id,
+            "shortDescription": {"text": rule.message},
+            "defaultConfiguration": {"level": level},
+            "properties": props,
+        }
+        if rule.fix_hint:
+            entry["help"] = {"text": rule.fix_hint}
+        catalog.append(entry)
+        rule_index[rule_id] = idx
+        rule_level[rule_id] = level
+
+    results: list[dict[str, Any]] = []
+    for f in response.findings:
+        result: dict[str, Any] = {
+            "ruleId": f.rule_id,
+            "level": _sarif_level(f.severity),
+            "message": {"text": f.message},
+            "locations": [_sarif_location(f.file, f.line, f.column)],
+            "properties": {
+                "severity": f.severity.value,
+                "confidence": f.confidence.value,
+            },
+        }
+        if f.rule_id in rule_index:
+            result["ruleIndex"] = rule_index[f.rule_id]
+        if f.fingerprint:
+            result["partialFingerprints"] = {SARIF_FINGERPRINT_KEY: f.fingerprint}
+        if f.cwe:
+            result["properties"]["cwe"] = f.cwe
+        if baseline_status is not None:
+            key = finding_key(f.rule_id, f.file, f.line, f.column, f.fingerprint)
+            status = baseline_status.get(key)
+            if status:
+                result["properties"]["baselineStatus"] = status
+        results.append(result)
+
+    for w in response.waived:
+        result = {
+            "ruleId": w.rule_id,
+            "level": rule_level.get(w.rule_id, "warning"),
+            "message": {"text": f"Suppressed by {w.directive}: {w.tokens}"},
+            "locations": [_sarif_location(w.file, w.line, w.column)],
+            "suppressions": [
+                {"kind": "inSource", "justification": f"{w.directive}: {w.tokens}"}
+            ],
+            "properties": {"suppressed": True},
+        }
+        if w.rule_id in rule_index:
+            result["ruleIndex"] = rule_index[w.rule_id]
+        if w.fingerprint:
+            result["partialFingerprints"] = {SARIF_FINGERPRINT_KEY: w.fingerprint}
+        if baseline_status is not None:
+            key = finding_key(w.rule_id, w.file, w.line, w.column, w.fingerprint)
+            status = baseline_status.get(key)
+            if status:
+                result["properties"]["baselineStatus"] = status
+        results.append(result)
+
     return {
         "$schema": SARIF_SCHEMA,
         "version": SARIF_VERSION,
@@ -138,27 +252,10 @@ def to_sarif(response: ScanResponse) -> dict[str, Any]:
                     "driver": {
                         "name": TOOL_NAME,
                         "version": TOOL_VERSION,
+                        "rules": catalog,
                     }
                 },
-                "results": [
-                    {
-                        "ruleId": f.rule_id,
-                        "level": _sarif_level(f.severity),
-                        "message": {"text": f.message},
-                        "locations": [
-                            {
-                                "physicalLocation": {
-                                    "artifactLocation": {"uri": f.file},
-                                    "region": {
-                                        "startLine": f.line,
-                                        "startColumn": f.column,
-                                    },
-                                }
-                            }
-                        ],
-                    }
-                    for f in response.findings
-                ],
+                "results": results,
             }
         ],
     }
