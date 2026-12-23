@@ -1,0 +1,23 @@
+# CodeGuardian - Session State
+
+## Locked decisions
+- Stack: Python 3.11+, FastAPI, Pydantic v2, Ollama (optional), Docker Compose.
+- Qdrant is NOT integrated in v0.1 (decision pending: Phase 6 vs v0.2).
+- 9 deterministic rules: CG-SEC-001..009.
+- CLI: python -m app.cli scan <path> (default excludes: .venv, fixtures, tests, .git).
+- Suppression: # noqa: CG-SEC-XXX or # cg-ignore: CG-SEC-XXX.
+- deterministic_id: true -> sha256(TOOL_VERSION|ruleset|normalized_code)[:32].
+- Ruff per-file-ignores: fixtures/* = ["S"], tests/* = ["S101"].
+- All .py files ASCII-only, UTF-8 without BOM.
+
+## Verification
+- ruff check . -> All checks passed
+- pytest -q -> 46 passed (after test_api.py deterministic tests added)
+- scripts/verify.ps1 -> 4/4 steps OK
+- deterministic scan_id: repo 16300fbc1d8ddd1b2513592b70645117, fixture 275462b92b66e44feb9365714f87a581
+
+## Open
+- Real-world scan (starlette/httpx) not verified yet.
+- Qdrant decision pending.
+- Docker Desktop / Ollama not installed on dev machine.
+- OneDrive path risk for .venv/.git.
