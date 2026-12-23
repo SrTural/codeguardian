@@ -26,7 +26,7 @@ def scan_text(code: str, filename: str) -> tuple[list[Finding], list[WaivedFindi
 
 
 def scan_file(path: Path) -> tuple[list[Finding], list[WaivedFinding]]:
-    return scan_text(path.read_text(encoding="utf-8"), str(path))
+    return scan_text(path.read_text(encoding="utf-8-sig"), str(path))
 
 
 def scan_package(name: str) -> tuple[list[Finding], list[WaivedFinding]] | None:
@@ -38,7 +38,7 @@ def scan_package(name: str) -> tuple[list[Finding], list[WaivedFinding]] | None:
     waived: list[WaivedFinding] = []
     for file in sorted(root.rglob("*.py"), key=str):
         try:
-            code = file.read_text(encoding="utf-8")
+            code = file.read_text(encoding="utf-8-sig")
         except (UnicodeDecodeError, OSError):
             continue
         file_findings, file_waived = scan_text(code, str(file))

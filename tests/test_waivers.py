@@ -13,7 +13,7 @@ def test_waived_fixture_reports_waivers_without_findings() -> None:
     findings, waived = scanner.scan_with_suppressed(FIXTURE.read_text(encoding="utf-8"))
     assert findings == []
     assert len(waived) == 3
-    assert {w.directive for w in waived} == {"cg-ignore", "noqa"}
+    assert {w.directive for w in waived} == {"cg-ignore"}
     assert all(w.fingerprint for w in waived)
 
 

@@ -76,7 +76,7 @@ def _scan_files(
     contents: list[tuple[str, str]] = []
     for file in sorted(_iter_files(root, extensions, excludes), key=lambda p: str(p)):
         try:
-            code = file.read_text(encoding="utf-8")
+            code = file.read_text(encoding="utf-8-sig")
         except (UnicodeDecodeError, OSError):
             continue
         try:

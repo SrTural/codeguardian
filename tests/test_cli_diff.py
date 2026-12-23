@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.cli import main
 
-SECRET_LINE = 'API_KEY = "fixture-only-not-a-real-secret-1234"\n'
+SECRET_LINE = 'API_KEY = "fixture-only-not-a-real-secret-1234"\n'  # noqa: S105
 
 
 def _write_baseline_from_scan(tmp_path: Path, capsys) -> Path:

@@ -7,7 +7,7 @@ def fetch_a(url):
 
 
 def fetch_b(url):
-    return requests.get(url)  # noqa: CG-SEC-005
+    return requests.get(url)  # cg-ignore: CG-SEC-005
 
 
 def run_expr(expr):

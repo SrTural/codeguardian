@@ -51,7 +51,10 @@ class Finding(BaseModel):
     fingerprint: str = Field(
         default="",
         max_length=64,
-        description="Deterministic fingerprint (path-independent); survives line shifts and renames",
+        description=(
+            "Deterministic fingerprint (path-independent); "
+            "survives line shifts and renames"
+        ),
     )
 
 
