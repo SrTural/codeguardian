@@ -27,3 +27,5 @@
 
 - Real-world FP tuning: CG-SEC-003 requires SQL structure; CG-SEC-007 ignores usedforsecurity=False.
 - Accepted tradeoff: CG-SEC-003 SQL pattern may FP on text containing 'select ... from' (multiline DOTALL).
+
+- Real-world scan: starlette 0 findings (exit 0); httpx 1 finding (CG-SEC-007 sha1, no usedforsecurity marker, exit 1).
