@@ -1,0 +1,31 @@
+name: codeguardian
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest -q
+      - name: CodeGuardian repo scan (SARIF)
+        run: |
+          python -m app.cli scan . --sarif > codeguardian-repo.sarif
+          python -m app.cli scan fixtures/vuln_sample_v2.py --no-default-excludes --sarif > fixtures-demo.sarif
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codeguardian-sarif
+          path: |
+            codeguardian-repo.sarif
+            fixtures-demo.sarif
