@@ -21,3 +21,6 @@
 - Qdrant decision pending.
 - Docker Desktop / Ollama not installed on dev machine.
 - OneDrive path risk for .venv/.git.
+
+- Legacy remote demo files removed (commit 5877469); they remain in git history (no force-push).
+- Repo scan: 0 findings, exit 0.
